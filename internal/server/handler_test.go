@@ -128,7 +128,7 @@ func TestHandleArticle_RendersContent(t *testing.T) {
 	if !strings.Contains(body, wantSrc) {
 		t.Errorf("expected sandboxed iframe pointing at %q, got: %s", wantSrc, body)
 	}
-	if !strings.Contains(body, `sandbox="allow-popups allow-popups-to-escape-sandbox"`) {
+	if !strings.Contains(body, `sandbox="allow-same-origin allow-popups allow-popups-to-escape-sandbox"`) {
 		t.Errorf("expected sandbox attribute allowing popups on article iframe, got: %s", body)
 	}
 }
@@ -170,8 +170,18 @@ func TestHandleArticleFrame_SanitizesContentAndProxiesImages(t *testing.T) {
 	if !strings.Contains(body, `/proxy/image?url=`) {
 		t.Errorf("expected image src rewritten to local proxy, got: %s", body)
 	}
-	if csp := rec.Header().Get("Content-Security-Policy"); !strings.Contains(csp, "default-src 'none'") {
+	csp := rec.Header().Get("Content-Security-Policy")
+	if !strings.Contains(csp, "default-src 'none'") {
 		t.Errorf("expected strict frame CSP, got: %q", csp)
+	}
+	// allow-same-origin keeps the frame's proxied-image requests same-site,
+	// so a host's SameSite=Lax session cookie is sent with them; it's only
+	// safe while scripts stay blocked.
+	if !strings.Contains(csp, "sandbox allow-same-origin") {
+		t.Errorf("expected frame CSP sandbox to allow same origin, got: %q", csp)
+	}
+	if strings.Contains(csp, "allow-scripts") || strings.Contains(csp, "script-src") {
+		t.Errorf("frame CSP must not allow scripts, got: %q", csp)
 	}
 }
 
