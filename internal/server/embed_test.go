@@ -3,6 +3,7 @@ package server
 import (
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"path/filepath"
 	"regexp"
 	"strings"
@@ -178,5 +179,71 @@ func TestHomeLink(t *testing.T) {
 	h.Routes().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/", nil))
 	if strings.Contains(rec.Body.String(), "home-link") {
 		t.Errorf("standalone page renders a home link")
+	}
+}
+
+func TestArticleActions(t *testing.T) {
+	var got ActionArticle
+	h, feeds, articles := newEmbeddedTestHandler(t, Config{ArticleActions: []ArticleAction{
+		{Label: "Like", URL: func(a ActionArticle) string {
+			got = a
+			return "https://cms.example/new?like_of.url=" + url.QueryEscape(a.URL) + "&x=<y>"
+		}},
+		{Label: "Hidden", URL: func(ActionArticle) string { return "" }},
+		{Label: "Nil"},
+	}})
+
+	f := &model.Feed{Title: "Feed", FeedURL: "https://example.com/feed.xml", SiteURL: "https://example.com"}
+	if err := feeds.Create(f); err != nil {
+		t.Fatal(err)
+	}
+	a := &model.Article{FeedID: f.ID, Title: "Post", Author: "Ann", Link: "https://example.com/post?a=1&b=2"}
+	if err := articles.Create(a); err != nil {
+		t.Fatal(err)
+	}
+
+	rec := httptest.NewRecorder()
+	h.Routes().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/feeds/"+itoa(f.ID)+"/articles/"+itoa(a.ID), nil))
+	body := rec.Body.String()
+	want := `<a class="article-action" href="https://cms.example/new?like_of.url=https%3A%2F%2Fexample.com%2Fpost%3Fa%3D1%26b%3D2&amp;x=%3cy%3e" target="_blank" rel="noopener noreferrer">Like<span class="sr-only"> (opens in a new tab)</span></a>`
+	if !strings.Contains(body, want) {
+		t.Errorf("Like action missing, want %s in:\n%s", want, body)
+	}
+	if strings.Contains(body, "Hidden") || strings.Contains(body, "Nil") {
+		t.Errorf("actions with empty or nil URL rendered")
+	}
+	wantInfo := ActionArticle{URL: a.Link, Title: "Post", Author: "Ann", FeedTitle: "Feed", FeedURL: f.FeedURL, SiteURL: f.SiteURL}
+	if got != wantInfo {
+		t.Errorf("URL got %+v, want %+v", got, wantInfo)
+	}
+
+	// The feed page (no article selected) has no actions.
+	rec = httptest.NewRecorder()
+	h.Routes().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/feeds/"+itoa(f.ID), nil))
+	if strings.Contains(rec.Body.String(), "article-action") {
+		t.Errorf("feed page renders article actions")
+	}
+}
+
+func TestArticleActions_NoLink(t *testing.T) {
+	h, feeds, articles := newEmbeddedTestHandler(t, Config{ArticleActions: []ArticleAction{
+		{Label: "Reply", URL: func(a ActionArticle) string { return "https://cms.example/new?title=" + url.QueryEscape(a.Title) }},
+	}})
+	f := &model.Feed{Title: "Feed", FeedURL: "https://example.com/feed.xml"}
+	if err := feeds.Create(f); err != nil {
+		t.Fatal(err)
+	}
+	a := &model.Article{FeedID: f.ID, Title: "Post"}
+	if err := articles.Create(a); err != nil {
+		t.Fatal(err)
+	}
+	rec := httptest.NewRecorder()
+	h.Routes().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/feeds/"+itoa(f.ID)+"/articles/"+itoa(a.ID), nil))
+	body := rec.Body.String()
+	if !strings.Contains(body, `href="https://cms.example/new?title=Post"`) {
+		t.Errorf("action missing for an article without a link:\n%s", body)
+	}
+	if strings.Contains(body, "Open original") {
+		t.Errorf("Open original rendered for an article without a link")
 	}
 }

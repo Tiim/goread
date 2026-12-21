@@ -21,6 +21,7 @@ import (
 	"database/sql"
 	"io"
 	"net/http"
+	"time"
 
 	"github.com/Tiim/goread/internal/db"
 	"github.com/Tiim/goread/internal/feed"
@@ -50,6 +51,31 @@ type Options struct {
 	// HomeLabel, default "Home") at the top of GoRead's sidebar.
 	HomeURL   string
 	HomeLabel string
+
+	// ArticleActions are custom links shown above every article next to
+	// "Open original", in this order, e.g. "Like" or "Reply" opening the
+	// host's post editor for the article.
+	ArticleActions []ArticleAction
+}
+
+// ArticleAction is a custom link shown above every article. URL builds the
+// link for one article; it is used as-is (not prefixed with BasePath) and
+// opens in a new tab. Return "" to hide the action for that article (e.g.
+// when Article.URL is empty).
+type ArticleAction struct {
+	Label string
+	URL   func(Article) string
+}
+
+// Article describes the article an ArticleAction is rendered for.
+type Article struct {
+	URL       string     // the article's link; empty if the feed gave none
+	Title     string     // may be empty
+	Author    string     // may be empty
+	Published *time.Time // nil if unknown
+	FeedTitle string
+	FeedURL   string
+	SiteURL   string // the feed's website; may be empty
 }
 
 // App is a GoRead instance backed by one SQLite database.
@@ -79,9 +105,29 @@ func New(dbPath string, opts Options) (*App, error) {
 		CSRFToken: opts.CSRFToken,
 		HomeURL:   opts.HomeURL,
 		HomeLabel: opts.HomeLabel,
+
+		ArticleActions: articleActions(opts.ArticleActions),
 	})
 
 	return &App{db: sqlDB, scheduler: scheduler, handler: h.Routes()}, nil
+}
+
+// articleActions converts the public ArticleActions to the server's.
+func articleActions(actions []ArticleAction) []server.ArticleAction {
+	var out []server.ArticleAction
+	for _, a := range actions {
+		if a.URL == nil {
+			continue
+		}
+		build := a.URL
+		out = append(out, server.ArticleAction{
+			Label: a.Label,
+			URL: func(sa server.ActionArticle) string {
+				return build(Article(sa))
+			},
+		})
+	}
+	return out
 }
 
 // Handler returns the http.Handler serving GoRead's web UI and static

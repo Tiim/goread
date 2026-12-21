@@ -4,14 +4,18 @@ import (
 	"bufio"
 	"bytes"
 	"context"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/Tiim/goread"
+	"github.com/Tiim/goread/internal/db"
+	"github.com/Tiim/goread/internal/model"
 )
 
 func newApp(t *testing.T, opts goread.Options) *goread.App {
@@ -99,5 +103,44 @@ func TestApp_EventStreamsThroughWrappingWriter(t *testing.T) {
 	}
 	if !strings.HasPrefix(line, "data: ") {
 		t.Errorf("first line = %q, want an SSE data line", line)
+	}
+}
+
+func TestApp_ArticleActions(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "goread.sqlite")
+	sqlDB, err := db.Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f := &model.Feed{Title: "Feed", FeedURL: "https://example.com/feed.xml", SiteURL: "https://example.com"}
+	if err := db.NewFeedRepo(sqlDB).Create(f); err != nil {
+		t.Fatal(err)
+	}
+	a := &model.Article{FeedID: f.ID, Title: "Post", Link: "https://example.com/post"}
+	if err := db.NewArticleRepo(sqlDB).Create(a); err != nil {
+		t.Fatal(err)
+	}
+	sqlDB.Close()
+
+	var got goread.Article
+	app, err := goread.New(path, goread.Options{BasePath: "/reader/", ArticleActions: []goread.ArticleAction{
+		{Label: "Like", URL: func(a goread.Article) string {
+			got = a
+			return "https://cms.example/like?url=" + url.QueryEscape(a.URL)
+		}},
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { app.Close() })
+
+	rec := httptest.NewRecorder()
+	app.Handler().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, fmt.Sprintf("/reader/feeds/%d/articles/%d", f.ID, a.ID), nil))
+	if want := `href="https://cms.example/like?url=https%3A%2F%2Fexample.com%2Fpost"`; !strings.Contains(rec.Body.String(), want) {
+		t.Errorf("page lacks %s", want)
+	}
+	want := goread.Article{URL: a.Link, Title: "Post", FeedTitle: "Feed", FeedURL: f.FeedURL, SiteURL: f.SiteURL}
+	if got != want {
+		t.Errorf("URL got %+v, want %+v", got, want)
 	}
 }
