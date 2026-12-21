@@ -17,7 +17,7 @@
 </p>{{end}}
 <iframe class="article-frame" title="Article content"
   src="{{base}}/feeds/{{.SelectedFeedID}}/articles/{{.SelectedArticleID}}/content"
-  sandbox="allow-popups allow-popups-to-escape-sandbox" referrerpolicy="no-referrer" loading="lazy"></iframe>
+  sandbox="allow-same-origin allow-popups allow-popups-to-escape-sandbox" referrerpolicy="no-referrer" loading="lazy"></iframe>
 {{else}}
 <p class="empty">Select an article to read it.</p>
 {{end}}

@@ -130,9 +130,12 @@ non-conforming message is silently left out of the release.
     every link, and every plain or multipart `<form>`, inside it into an AJAX request that swaps `#app` — new
     interactive UI (search box, OPML import form, refresh/read-state buttons) gets this for free without extra
     `hx-*` attributes as long as it's a normal link/form/button inside `#app`.
-  - `article_content.html` embeds an `<iframe sandbox="">` pointing at `/feeds/{id}/articles/{id}/content`,
+  - `article_content.html` embeds a sandboxed `<iframe>` pointing at `/feeds/{id}/articles/{id}/content`,
     which is rendered separately (`handleArticleFrame`) with its own, even-stricter `frameCSP` — the sanitized
-    article HTML is never inlined into the main page's DOM.
+    article HTML is never inlined into the main page's DOM. The sandbox (attribute and `frameCSP`) includes
+    `allow-same-origin` so the frame's `/proxy/image` requests are same-site and carry a host's SameSite=Lax
+    session cookie (an opaque-origin frame drops it, and embedded images hit the host's login redirect). That's
+    safe only while scripts stay blocked — never add `allow-scripts` or a `script-src`.
   - `handler.go` — `Handler.Routes()` wires the full page/fragment routes (`GET /`, `/feeds/{id}`,
     `/feeds/{id}/articles/{articleID}`), read-state and manual-refresh actions, and:
     - `GET /search` — full-text search via `ArticleRepo.Search`; results render in the article-list pane

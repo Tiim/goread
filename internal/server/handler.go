@@ -39,8 +39,15 @@ const pageCSP = "default-src 'self'; script-src 'self'; object-src 'none'; base-
 // inside the read pane's iframe. It's even stricter than pageCSP: the frame
 // never needs to navigate or submit anywhere, and may only be framed by
 // GoRead's own (same-origin) page.
+//
+// The sandbox keeps allow-same-origin (here and on the <iframe> in
+// article_content.html) so the frame's /proxy/image requests are same-site:
+// an opaque-origin frame makes them cross-site, and a host that mounts
+// GoRead behind a SameSite=Lax session cookie would then never see that
+// cookie and answer every image with a login redirect. It is safe only
+// because scripts stay blocked: never add allow-scripts or a script-src.
 const frameCSP = "default-src 'none'; img-src 'self'; style-src 'unsafe-inline'; " +
-	"sandbox allow-popups allow-popups-to-escape-sandbox; frame-ancestors 'self'"
+	"sandbox allow-same-origin allow-popups allow-popups-to-escape-sandbox; frame-ancestors 'self'"
 
 // Handler serves GoRead's read-only, server-rendered web UI: a three-pane
 // layout showing the folder/feed tree, the selected feed's article list, and
