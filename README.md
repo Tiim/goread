@@ -37,6 +37,33 @@ automatically in the background.
 The database location is OS-specific (XDG data dir on Linux, `~/Library/Application Support/goread` on macOS,
 `%LOCALAPPDATA%\goread` on Windows). Override it with the `GOREAD_DB_PATH` environment variable.
 
+## Embedding
+
+GoRead can also be mounted inside another Go web application. The `github.com/Tiim/goread` package opens a
+database and returns an `http.Handler` plus a background refresh loop:
+
+```go
+app, err := goread.New("data/goread.sqlite", goread.Options{
+	BasePath:  "/reader/",                  // every link, form and asset URL is prefixed with this
+	CSRFField: "csrf_token",                // optional: echo the host's CSRF token in forms and hx-post requests
+	CSRFToken: func(r *http.Request) string { return tokenFrom(r) },
+	HomeURL:   "/",                         // optional: link back to the host app in the sidebar
+	HomeLabel: "Back to app",
+})
+if err != nil {
+	log.Fatal(err)
+}
+defer app.Close()
+go app.Run(ctx)                                       // refreshes due feeds until ctx is cancelled
+mux.Handle("/reader/", requireLogin(app.Handler()))   // mount without http.StripPrefix
+```
+
+GoRead has no authentication of its own, so the host must put the handler behind its own login. Its pages
+send `Content-Security-Policy` with `frame-ancestors 'self'` because the article pane is a same-origin
+`<iframe>`; a host that sets `X-Frame-Options: DENY` must relax that to `SAMEORIGIN` for GoRead's routes. The
+live sidebar uses server-sent events, so any `ResponseWriter` wrapper the host adds must support flushing
+(directly or through an `Unwrap` method). `app.Backup(w)` writes a consistent snapshot of the database.
+
 ## Development
 
 ```bash

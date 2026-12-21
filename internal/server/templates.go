@@ -29,6 +29,14 @@ func dict(pairs ...any) (map[string]any, error) {
 	return m, nil
 }
 
-func parseTemplates() *template.Template {
-	return template.Must(template.New("").Funcs(template.FuncMap{"dict": dict}).ParseFS(templateFS, "templates/*.html"))
+// parseTemplates parses the embedded templates. base is the URL path prefix
+// GoRead is served under (see Config.BasePath, normalized: "" or "/reader"),
+// exposed to templates as {{base}} so every link, form action, and asset URL
+// can be written as {{base}}/feeds/... .
+func parseTemplates(base string) *template.Template {
+	funcs := template.FuncMap{
+		"dict": dict,
+		"base": func() string { return base },
+	}
+	return template.Must(template.New("").Funcs(funcs).ParseFS(templateFS, "templates/*.html"))
 }

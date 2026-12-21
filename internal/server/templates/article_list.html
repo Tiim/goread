@@ -4,7 +4,8 @@
   <h2 class="pane-heading">Merge duplicate feeds</h2>
 </div>
 <p class="field-hint">These two feeds' URLs converged on the same source (e.g. a permanent redirect). Pick which one to keep; its articles are combined with the other's (duplicates by GUID/link are merged rather than doubled) and the other feed is deleted.</p>
-<form class="stacked-form merge-feed-form" action="/feeds/{{.MergeFeed.ID}}/merge" method="post">
+<form class="stacked-form merge-feed-form" action="{{base}}/feeds/{{.MergeFeed.ID}}/merge" method="post">
+  {{template "csrf_input" .}}
   <fieldset>
     <label class="merge-option">
       <input type="radio" name="survivor_id" value="{{.MergeFeed.ID}}" checked>
@@ -17,7 +18,7 @@
   </fieldset>
   <div class="form-actions">
     <button type="submit">Merge feeds</button>
-    <a href="/feeds/{{.MergeFeed.ID}}">Cancel</a>
+    <a href="{{base}}/feeds/{{.MergeFeed.ID}}">Cancel</a>
   </div>
 </form>
 {{if .MergeError}}<p class="form-error" role="alert">{{.MergeError}}</p>{{end}}
@@ -25,14 +26,15 @@
 <div class="pane-heading-row">
   <h2 class="pane-heading">Edit {{.EditFeed.Title}}</h2>
 </div>
-<form class="stacked-form edit-feed-form" action="/feeds/{{.EditFeed.ID}}/edit" method="post">
+<form class="stacked-form edit-feed-form" action="{{base}}/feeds/{{.EditFeed.ID}}/edit" method="post">
+  {{template "csrf_input" .}}
   <p class="field-hint">Title is fetched from the feed and can't be edited here.</p>
   <label>Folder <input type="text" name="folder" value="{{.EditFeed.Folder}}"></label>
   <label>Feed URL <input type="url" name="feed_url" value="{{.EditFeed.FeedURL}}" required></label>
   <label>Site URL <input type="url" name="site_url" value="{{.EditFeed.SiteURL}}"></label>
   <div class="form-actions">
     <button type="submit">Save</button>
-    <a href="/feeds/{{.EditFeed.ID}}">Cancel</a>
+    <a href="{{base}}/feeds/{{.EditFeed.ID}}">Cancel</a>
   </div>
 </form>
 {{if .EditFeedError}}<p class="form-error" role="alert">{{.EditFeedError}}</p>{{end}}
@@ -46,7 +48,7 @@
 <ul class="article-list">
   {{range .SearchResults}}
   <li class="article-item{{if not .Article.Read}} unread{{else}} read{{end}}">
-    <a href="/feeds/{{.Article.FeedID}}/articles/{{.Article.ID}}">
+    <a href="{{base}}/feeds/{{.Article.FeedID}}/articles/{{.Article.ID}}">
       <span class="article-title">{{.Article.Title}}</span>
       <span class="article-feed">{{.FeedTitle}}</span>
     </a>
@@ -59,14 +61,14 @@
   <div class="feed-actions">
     {{template "refresh_status" (dict "FeedID" .SelectedFeed.ID "Refreshing" .Refreshing)}}
     <button type="button" class="feed-refresh" aria-label="Refresh {{.SelectedFeed.Title}} now"
-      hx-post="/feeds/{{.SelectedFeed.ID}}/refresh" hx-indicator="closest .feed-actions">&#8635; Refresh</button>
+      hx-post="{{base}}/feeds/{{.SelectedFeed.ID}}/refresh" hx-indicator="closest .feed-actions">&#8635; Refresh</button>
     <span class="htmx-indicator manual-refresh-spinner" aria-hidden="true">&#9203;</span>
-    <a href="/feeds/{{.SelectedFeed.ID}}/edit" class="feed-edit" aria-label="Edit {{.SelectedFeed.Title}}">&#9998; Edit</a>
+    <a href="{{base}}/feeds/{{.SelectedFeed.ID}}/edit" class="feed-edit" aria-label="Edit {{.SelectedFeed.Title}}">&#9998; Edit</a>
     <button type="button" class="feed-delete" aria-label="Delete {{.SelectedFeed.Title}}"
-      hx-post="/feeds/{{.SelectedFeed.ID}}/delete"
+      hx-post="{{base}}/feeds/{{.SelectedFeed.ID}}/delete"
       hx-confirm="Delete feed &quot;{{.SelectedFeed.Title}}&quot;? This cannot be undone.">&#128465; Delete</button>
     <button type="button" class="mark-all-read"
-      hx-post="/feeds/{{.SelectedFeed.ID}}/mark-all-read"
+      hx-post="{{base}}/feeds/{{.SelectedFeed.ID}}/mark-all-read"
       {{if .SelectedArticleID}}hx-vals='{"articleID": "{{.SelectedArticleID}}"}'{{end}}
       >Mark all read</button>
   </div>
@@ -86,7 +88,7 @@
 <ul class="article-list">
   {{range .Articles}}
   <li class="article-item{{if eq .ID $.SelectedArticleID}} selected{{end}}{{if not .Read}} unread{{else}} read{{end}}">
-    <a href="/feeds/{{$.SelectedFeed.ID}}/articles/{{.ID}}"{{if eq .ID $.SelectedArticleID}} aria-current="page"{{end}}>
+    <a href="{{base}}/feeds/{{$.SelectedFeed.ID}}/articles/{{.ID}}"{{if eq .ID $.SelectedArticleID}} aria-current="page"{{end}}>
       <span class="article-title">{{.Title}}{{if not .Read}}<span class="sr-only"> (unread)</span>{{end}}</span>
       {{if .PublishedAt}}<span class="article-date">{{.PublishedAt.Format "Jan 2, 2006"}}</span>{{end}}
     </a>
@@ -107,7 +109,7 @@
      themselves. */}}
 {{define "refresh_status"}}
 <span id="refresh-status-{{.FeedID}}" class="refresh-status"
-  sse-connect="/feeds/{{.FeedID}}/refresh-events" sse-swap="message" hx-target="this" hx-swap="innerHTML">{{template "refresh_status_content" .}}</span>
+  sse-connect="{{base}}/feeds/{{.FeedID}}/refresh-events" sse-swap="message" hx-target="this" hx-swap="innerHTML">{{template "refresh_status_content" .}}</span>
 {{end}}
 
 {{define "refresh_status_content"}}{{if .Refreshing}}<span class="spinner" role="status" aria-live="polite">Refreshing&hellip;</span>{{end}}{{end}}

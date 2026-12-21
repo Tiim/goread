@@ -92,6 +92,11 @@ body {
   text-decoration: none;
 }
 
+.home-link {
+  font-size: 0.85rem;
+  margin: 0 0 0.5rem;
+}
+
 .folder-name {
   font-size: 0.75rem;
   text-transform: uppercase;
