@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -13,9 +14,9 @@ import (
 )
 
 func TestScheduler_Run_RefreshesDueFeedsAndStopsOnCancel(t *testing.T) {
-	var hits int
+	var hits atomic.Int32
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		hits++
+		hits.Add(1)
 		w.Write([]byte(refreshFeedXML))
 	}))
 	defer srv.Close()
@@ -46,7 +47,7 @@ func TestScheduler_Run_RefreshesDueFeedsAndStopsOnCancel(t *testing.T) {
 	}()
 
 	deadline := time.After(2 * time.Second)
-	for hits == 0 {
+	for hits.Load() == 0 {
 		select {
 		case <-deadline:
 			t.Fatal("scheduler never refreshed the due feed")
