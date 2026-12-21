@@ -34,7 +34,7 @@ jobs:
           fi
 
       - name: Test
-        run: go test ./...
+        run: go test -race ./...
 
   release:
     # Only tag a release once tests pass on a push (i.e. a merge) to main.

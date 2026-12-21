@@ -129,6 +129,16 @@ func (h *Handler) path(p string) string {
 	return h.base + p
 }
 
+// pushURL sets the HX-Push-Url response header so that, after a boosted POST
+// (#app has hx-push-url="true"), the browser's address bar shows the GET URL
+// of the page actually rendered (p, before the base path is applied) instead
+// of the POST endpoint, which has no GET route and would break on reload or
+// when bookmarked. See render(), which suppresses history updates for any
+// non-GET render that doesn't call this.
+func (h *Handler) pushURL(w http.ResponseWriter, p string) {
+	w.Header().Set("HX-Push-Url", h.path(p))
+}
+
 // Routes returns the HTTP handler serving the UI and its static assets.
 func (h *Handler) Routes() http.Handler {
 	mux := http.NewServeMux()
@@ -288,6 +298,7 @@ func (h *Handler) handleAddFeed(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	h.pushURL(w, fmt.Sprintf("/feeds/%d", f.ID))
 	h.render(w, r, pageData{
 		SelectedFeedID: f.ID,
 		SelectedFeed:   f,
@@ -382,6 +393,7 @@ func (h *Handler) handleUpdateFeed(w http.ResponseWriter, r *http.Request) {
 		h.scheduler.TriggerRefresh(f.ID)
 	}
 
+	h.pushURL(w, fmt.Sprintf("/feeds/%d", feedID))
 	h.render(w, r, pageData{
 		SelectedFeedID: feedID,
 		SelectedFeed:   f,
@@ -401,6 +413,7 @@ func (h *Handler) handleDeleteFeed(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	h.pushURL(w, "/")
 	h.render(w, r, pageData{})
 }
 
@@ -497,6 +510,7 @@ func (h *Handler) handleMergeFeed(w http.ResponseWriter, r *http.Request) {
 		h.serverError(w, err)
 		return
 	}
+	h.pushURL(w, fmt.Sprintf("/feeds/%d", survivorID))
 	h.render(w, r, pageData{
 		SelectedFeedID: survivorID,
 		SelectedFeed:   survivor,
@@ -587,6 +601,9 @@ func (h *Handler) renderArticlePage(w http.ResponseWriter, r *http.Request, feed
 		return
 	}
 
+	if r.Method != http.MethodGet {
+		h.pushURL(w, fmt.Sprintf("/feeds/%d/articles/%d", feedID, articleID))
+	}
 	h.render(w, r, pageData{
 		SelectedFeedID:    feedID,
 		SelectedFeed:      feed,
@@ -673,6 +690,7 @@ func (h *Handler) handleMarkAllRead(w http.ResponseWriter, r *http.Request) {
 		h.serverError(w, err)
 		return
 	}
+	h.pushURL(w, fmt.Sprintf("/feeds/%d", feedID))
 	h.render(w, r, pageData{
 		SelectedFeedID: feedID,
 		SelectedFeed:   feed,
@@ -712,6 +730,7 @@ func (h *Handler) handleRefreshFeed(w http.ResponseWriter, r *http.Request) {
 		h.serverError(w, err)
 		return
 	}
+	h.pushURL(w, fmt.Sprintf("/feeds/%d", feedID))
 	h.render(w, r, pageData{
 		SelectedFeedID: feedID,
 		SelectedFeed:   feed,
@@ -1108,6 +1127,7 @@ func (h *Handler) handleOPMLImport(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	h.pushURL(w, "/")
 	h.render(w, r, pageData{})
 }
 
@@ -1155,6 +1175,15 @@ func (h *Handler) render(w http.ResponseWriter, r *http.Request, data pageData) 
 	tmpl := "layout"
 	if r.Header.Get("HX-Request") == "true" {
 		tmpl = "app"
+	}
+
+	// A POST endpoint has no GET route, so it must never end up in the
+	// browser's history (#app's hx-push-url="true" would otherwise push it).
+	// Handlers that render a page with a canonical GET URL set it via
+	// pushURL; any other non-GET render (e.g. a form redisplayed with a
+	// validation error) leaves the address bar unchanged.
+	if r.Method != http.MethodGet && w.Header().Get("HX-Push-Url") == "" {
+		w.Header().Set("HX-Push-Url", "false")
 	}
 
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
