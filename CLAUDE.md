@@ -48,8 +48,10 @@ non-conforming message is silently left out of the release.
   and can't be imported by other modules. `goread.New(dbPath, Options)` opens/migrates the DB and builds the
   repos, refresher, scheduler and `server.Handler`; `App.Handler()`, `App.Run(ctx)` (the scheduler),
   `App.Backup(w)` and `App.Close()` are all a host needs. `Options` maps onto `server.Config`: `BasePath`
-  (mount GoRead under a sub-path such as `/reader/`), `CSRFField`/`CSRFToken` (echo a host's CSRF token) and
-  `HomeURL`/`HomeLabel` (link back to the host). Other apps embed GoRead through it —
+  (mount GoRead under a sub-path such as `/reader/`), `CSRFField`/`CSRFToken` (echo a host's CSRF token),
+  `HomeURL`/`HomeLabel` (link back to the host) and `ArticleActions` (host-defined links such as "Like"/"Reply"
+  above each article; `goread.Article` mirrors `server.ActionArticle` field-for-field so `goread.go` converts
+  with a plain type conversion — keep the two structs identical). Other apps embed GoRead through it —
   keep this API backwards compatible.
 - `cmd/goread/main.go` — entrypoint, built on the public `goread` package. Wires together `appdir` (DB
   location) → `goread.New` (DB init/migration) → `server.Listen` (port binding) → `http.Serve`, plus starting
@@ -117,6 +119,9 @@ non-conforming message is silently left out of the release.
   - CSRF hook: when `Config.CSRFField`/`CSRFToken` are set, `render()` puts the token in `pageData`; every
     POST `<form>` must include `{{template "csrf_input" .}}`, and `#app` carries `data-csrf-field`/
     `data-csrf-token` that `static/app.js` adds to every non-GET htmx request (the `hx-post` buttons).
+  - Article actions: `Config.ArticleActions` are resolved for `SelectedArticle` in `render()` (actions whose
+    `URL` returns `""` are dropped) and rendered by `article_content.html` next to "Open original" as plain
+    new-tab links, not prefixed with the base path.
   - SSE handlers flush via `http.NewResponseController(w)`, not a `w.(http.Flusher)` assertion, so they work
     behind a host's `ResponseWriter` wrappers that only expose `Unwrap`.
   - `templates/`: `layout.html` defines the three-pane grid (`{{template "feed_tree"}}` /

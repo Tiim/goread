@@ -49,6 +49,14 @@ app, err := goread.New("data/goread.sqlite", goread.Options{
 	CSRFToken: func(r *http.Request) string { return tokenFrom(r) },
 	HomeURL:   "/",                         // optional: link back to the host app in the sidebar
 	HomeLabel: "Back to app",
+	ArticleActions: []goread.ArticleAction{   // optional: custom links shown above every article
+		{Label: "Like", URL: func(a goread.Article) string {
+			if a.URL == "" {
+				return "" // hide the action for this article
+			}
+			return "https://example.com/new-post?like_of=" + url.QueryEscape(a.URL)
+		}},
+	},
 })
 if err != nil {
 	log.Fatal(err)
@@ -63,6 +71,10 @@ send `Content-Security-Policy` with `frame-ancestors 'self'` because the article
 `<iframe>`; a host that sets `X-Frame-Options: DENY` must relax that to `SAMEORIGIN` for GoRead's routes. The
 live sidebar uses server-sent events, so any `ResponseWriter` wrapper the host adds must support flushing
 (directly or through an `Unwrap` method). `app.Backup(w)` writes a consistent snapshot of the database.
+
+`ArticleActions` adds links such as "Like" or "Reply" next to "Open original" above each article. Each
+action's `URL` function gets the article (link, title, author, date, feed) and returns the link target, used
+as-is and opened in a new tab; returning `""` hides the action for that article.
 
 ## Development
 

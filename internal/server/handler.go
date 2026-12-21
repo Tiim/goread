@@ -11,6 +11,7 @@ import (
 	"net/url"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/Tiim/goread/internal/db"
 	"github.com/Tiim/goread/internal/feed"
@@ -82,6 +83,36 @@ type Config struct {
 	// HomeLabel, default "Home") at the top of the feed sidebar.
 	HomeURL   string
 	HomeLabel string
+
+	// ArticleActions are host-defined links shown above every article (e.g.
+	// "Like" or "Reply" opening the host's post editor), in this order.
+	ArticleActions []ArticleAction
+}
+
+// ArticleAction is a custom link rendered above the selected article. URL
+// builds the link's target for one article; it's used as-is (not prefixed
+// with the base path) and opens in a new tab. An action whose URL returns ""
+// is hidden for that article.
+type ArticleAction struct {
+	Label string
+	URL   func(ActionArticle) string
+}
+
+// ActionArticle is what an ArticleAction gets to know about an article.
+type ActionArticle struct {
+	URL       string // the article's link; may be empty
+	Title     string
+	Author    string
+	Published *time.Time
+	FeedTitle string
+	FeedURL   string
+	SiteURL   string
+}
+
+// actionLink is one rendered ArticleAction.
+type actionLink struct {
+	Label string
+	URL   string
 }
 
 // normalizeBasePath turns "/reader/", "/reader" or "reader" into "/reader",
@@ -247,6 +278,9 @@ type pageData struct {
 	// HomeURL/HomeLabel render a link back to the host application.
 	HomeURL   string
 	HomeLabel string
+	// ArticleActions are the host's Config.ArticleActions resolved for
+	// SelectedArticle (set by render()).
+	ArticleActions []actionLink
 }
 
 // buildFolders groups feeds (already ordered by folder, then title) into
@@ -1171,6 +1205,9 @@ func (h *Handler) render(w http.ResponseWriter, r *http.Request, data pageData) 
 	}
 	data.HomeURL = h.cfg.HomeURL
 	data.HomeLabel = h.cfg.HomeLabel
+	if data.SelectedArticle != nil {
+		data.ArticleActions = h.articleActions(data.SelectedArticle, data.SelectedFeed)
+	}
 
 	tmpl := "layout"
 	if r.Header.Get("HX-Request") == "true" {
@@ -1190,6 +1227,35 @@ func (h *Handler) render(w http.ResponseWriter, r *http.Request, data pageData) 
 	if err := h.templates.ExecuteTemplate(w, tmpl, data); err != nil {
 		log.Printf("render template: %v", err)
 	}
+}
+
+// articleActions resolves the configured ArticleActions for article, which
+// belongs to f (nil if unknown), dropping any whose URL is empty.
+func (h *Handler) articleActions(article *model.Article, f *model.Feed) []actionLink {
+	if len(h.cfg.ArticleActions) == 0 {
+		return nil
+	}
+	info := ActionArticle{
+		URL:       article.Link,
+		Title:     article.Title,
+		Author:    article.Author,
+		Published: article.PublishedAt,
+	}
+	if f != nil {
+		info.FeedTitle = f.Title
+		info.FeedURL = f.FeedURL
+		info.SiteURL = f.SiteURL
+	}
+	var links []actionLink
+	for _, a := range h.cfg.ArticleActions {
+		if a.URL == nil {
+			continue
+		}
+		if u := a.URL(info); u != "" {
+			links = append(links, actionLink{Label: a.Label, URL: u})
+		}
+	}
+	return links
 }
 
 // findFeed returns the feed with the given ID from feeds, or nil if id is 0

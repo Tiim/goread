@@ -587,3 +587,10 @@ button:hover {
     color: #6aa8ec;
   }
 }
+
+/* "Open original" plus any host-defined article actions (Config.ArticleActions). */
+.article-link {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 1rem;
+}
