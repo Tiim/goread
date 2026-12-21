@@ -4,10 +4,10 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>GoRead</title>
-<link rel="stylesheet" href="/static/style.css">
-<script src="/static/htmx.min.js"></script>
-<script src="/static/app.js"></script>
-<script src="/static/htmx-sse.js"></script>
+<link rel="stylesheet" href="{{base}}/static/style.css">
+<script src="{{base}}/static/htmx.min.js"></script>
+<script src="{{base}}/static/app.js"></script>
+<script src="{{base}}/static/htmx-sse.js"></script>
 </head>
 <body>
 <a class="skip-link" href="#main-content">Skip to article content</a>
@@ -24,7 +24,7 @@
      see Handler.render, which picks the "app" or "layout" template
      based on the HX-Request header. */}}
 {{define "app"}}
-<div class="app" id="app" hx-ext="sse" hx-boost="true" hx-target="#app" hx-swap="outerHTML" hx-push-url="true">
+<div class="app" id="app"{{if .CSRFToken}} data-csrf-field="{{.CSRFField}}" data-csrf-token="{{.CSRFToken}}"{{end}} hx-ext="sse" hx-boost="true" hx-target="#app" hx-swap="outerHTML" hx-push-url="true">
   <nav class="pane pane-feeds" aria-label="Folders and feeds">
     {{template "feed_tree" .}}
   </nav>
@@ -36,3 +36,8 @@
   </article>
 </div>
 {{end}}
+
+{{/* csrf_input is the hidden field a host application's CSRF check reads
+     (see server.Config.CSRFField/CSRFToken); it renders nothing for the
+     standalone binary. */}}
+{{define "csrf_input"}}{{if .CSRFToken}}<input type="hidden" name="{{.CSRFField}}" value="{{.CSRFToken}}">{{end}}{{end}}

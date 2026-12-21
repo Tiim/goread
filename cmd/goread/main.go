@@ -14,10 +14,9 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/Tiim/goread"
 	"github.com/Tiim/goread/internal/appdir"
 	"github.com/Tiim/goread/internal/browser"
-	"github.com/Tiim/goread/internal/db"
-	"github.com/Tiim/goread/internal/feed"
 	"github.com/Tiim/goread/internal/server"
 )
 
@@ -42,16 +41,11 @@ func run() error {
 	}
 	log.Printf("using database at %s", dbPath)
 
-	sqlDB, err := db.Open(dbPath)
+	app, err := goread.New(dbPath, goread.Options{})
 	if err != nil {
 		return err
 	}
-	defer sqlDB.Close()
-
-	feeds := db.NewFeedRepo(sqlDB)
-	articles := db.NewArticleRepo(sqlDB)
-	refresher := feed.NewRefresher(feeds, articles)
-	scheduler := feed.NewScheduler(feeds, refresher, feed.SchedulerInterval)
+	defer app.Close()
 
 	ln, err := server.Listen(server.DefaultStartPort)
 	if err != nil {
@@ -66,7 +60,6 @@ func run() error {
 		}
 	}()
 
-	handler := server.NewHandler(feeds, articles, scheduler, sqlDB)
 	// http.Server.Shutdown waits for active requests but never cancels their
 	// contexts, so the long-lived SSE streams (refresh-status and feed-tree
 	// events, held open by every browser tab) would otherwise keep Shutdown
@@ -76,7 +69,7 @@ func run() error {
 	baseCtx, cancelBase := context.WithCancel(context.Background())
 	defer cancelBase()
 	httpSrv := &http.Server{
-		Handler:     handler.Routes(),
+		Handler:     app.Handler(),
 		BaseContext: func(net.Listener) context.Context { return baseCtx },
 	}
 	httpSrv.RegisterOnShutdown(cancelBase)
@@ -88,7 +81,7 @@ func run() error {
 	wg.Add(1)
 	go func() {
 		defer wg.Done()
-		scheduler.Run(ctx)
+		app.Run(ctx)
 	}()
 
 	serveErr := make(chan error, 1)

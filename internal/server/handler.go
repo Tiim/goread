@@ -27,14 +27,19 @@ import (
 // back through this same origin (see article content and image-proxy
 // handlers below), never fetched directly by the browser from a third
 // party, per docs/spec.md "Security".
+//
+// frame-ancestors 'self' lets the page frame its own article documents (and
+// lets a host application that mounts GoRead under a sub-path frame it from
+// the same origin) while still refusing to be framed by any other site.
 const pageCSP = "default-src 'self'; script-src 'self'; object-src 'none'; base-uri 'none'; " +
-	"frame-src 'self'; img-src 'self'; style-src 'self'; form-action 'self'"
+	"frame-src 'self'; img-src 'self'; style-src 'self'; form-action 'self'; frame-ancestors 'self'"
 
 // frameCSP is applied to the sandboxed article-content document rendered
 // inside the read pane's iframe. It's even stricter than pageCSP: the frame
-// never needs to navigate or submit anywhere.
+// never needs to navigate or submit anywhere, and may only be framed by
+// GoRead's own (same-origin) page.
 const frameCSP = "default-src 'none'; img-src 'self'; style-src 'unsafe-inline'; " +
-	"sandbox allow-popups allow-popups-to-escape-sandbox"
+	"sandbox allow-popups allow-popups-to-escape-sandbox; frame-ancestors 'self'"
 
 // Handler serves GoRead's read-only, server-rendered web UI: a three-pane
 // layout showing the folder/feed tree, the selected feed's article list, and
@@ -47,6 +52,46 @@ type Handler struct {
 	scheduler *feed.Scheduler
 	fetcher   *feed.Fetcher
 	sqlDB     *sql.DB
+	// base is the URL path prefix GoRead is served under, without a
+	// trailing slash ("" when served at the root). Every link, form action,
+	// redirect and asset URL the handler produces starts with it.
+	base string
+	cfg  Config
+}
+
+// Config customizes how a Handler is embedded into a host application. The
+// zero value serves GoRead at the root path with no CSRF integration, which
+// is what the standalone binary uses.
+type Config struct {
+	// BasePath is the URL path prefix GoRead is mounted under, e.g.
+	// "/reader/". Requests reaching Routes() must still carry the prefix
+	// (it's stripped internally), and every URL GoRead renders includes it.
+	// Empty or "/" means the root.
+	BasePath string
+
+	// CSRFField and CSRFToken let a host that enforces CSRF protection on
+	// state-changing requests (e.g. a double-submit-cookie middleware that
+	// checks a form field) have GoRead echo its token back: every form
+	// gets a hidden CSRFField input carrying CSRFToken(r), and every
+	// non-GET htmx request (hx-post buttons) gets the same parameter added
+	// by static/app.js. Both must be set to enable this.
+	CSRFField string
+	CSRFToken func(r *http.Request) string
+
+	// HomeURL, when set, adds a link back to the host application (labeled
+	// HomeLabel, default "Home") at the top of the feed sidebar.
+	HomeURL   string
+	HomeLabel string
+}
+
+// normalizeBasePath turns "/reader/", "/reader" or "reader" into "/reader",
+// and "" or "/" into "".
+func normalizeBasePath(p string) string {
+	p = strings.Trim(p, "/")
+	if p == "" {
+		return ""
+	}
+	return "/" + p
 }
 
 // NewHandler builds a Handler backed by the given repositories. scheduler
@@ -55,15 +100,33 @@ type Handler struct {
 // state. sqlDB backs the /backup download route; it may be nil in tests that
 // don't exercise it.
 func NewHandler(feeds *db.FeedRepo, articles *db.ArticleRepo, scheduler *feed.Scheduler, sqlDB *sql.DB) *Handler {
+	return NewHandlerWithConfig(feeds, articles, scheduler, sqlDB, Config{})
+}
+
+// NewHandlerWithConfig is NewHandler for a GoRead embedded into a host
+// application (see Config).
+func NewHandlerWithConfig(feeds *db.FeedRepo, articles *db.ArticleRepo, scheduler *feed.Scheduler, sqlDB *sql.DB, cfg Config) *Handler {
+	if cfg.HomeLabel == "" {
+		cfg.HomeLabel = "Home"
+	}
+	base := normalizeBasePath(cfg.BasePath)
 	return &Handler{
 		feeds:     feeds,
 		articles:  articles,
-		templates: parseTemplates(),
+		templates: parseTemplates(base),
 		images:    imageproxy.New(),
 		scheduler: scheduler,
 		fetcher:   feed.NewFetcher(),
 		sqlDB:     sqlDB,
+		base:      base,
+		cfg:       cfg,
 	}
+}
+
+// path prefixes an absolute GoRead path (e.g. "/feeds/1") with the base
+// path it's mounted under.
+func (h *Handler) path(p string) string {
+	return h.base + p
 }
 
 // Routes returns the HTTP handler serving the UI and its static assets.
@@ -91,7 +154,11 @@ func (h *Handler) Routes() http.Handler {
 	mux.HandleFunc("GET /opml/export", h.handleOPMLExport)
 	mux.HandleFunc("POST /opml/import", h.handleOPMLImport)
 	mux.HandleFunc("GET /backup", h.handleBackup)
-	return withCSP(mux)
+	var handler http.Handler = mux
+	if h.base != "" {
+		handler = http.StripPrefix(h.base, mux)
+	}
+	return withCSP(handler)
 }
 
 // withCSP sets the strict page-level CSP on every response. The article
@@ -161,6 +228,15 @@ type pageData struct {
 	// (see handleFeedRefreshStatus) to keep this current even for
 	// background-scheduled refreshes the user didn't trigger themselves.
 	Refreshing bool
+	// CSRFField/CSRFToken are set by render() when the host configured CSRF
+	// integration (see Config); the "csrf_input" template renders them as a
+	// hidden field in every form, and #app carries them as data attributes
+	// for static/app.js to add to hx-post requests.
+	CSRFField string
+	CSRFToken string
+	// HomeURL/HomeLabel render a link back to the host application.
+	HomeURL   string
+	HomeLabel string
 }
 
 // buildFolders groups feeds (already ordered by folder, then title) into
@@ -348,12 +424,12 @@ func (h *Handler) handleMergeFeedForm(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if f.MergeCandidateID == nil {
-		http.Redirect(w, r, fmt.Sprintf("/feeds/%d", feedID), http.StatusSeeOther)
+		http.Redirect(w, r, h.path(fmt.Sprintf("/feeds/%d", feedID)), http.StatusSeeOther)
 		return
 	}
 	other, err := h.feeds.Get(*f.MergeCandidateID)
 	if errors.Is(err, db.ErrNotFound) {
-		http.Redirect(w, r, fmt.Sprintf("/feeds/%d", feedID), http.StatusSeeOther)
+		http.Redirect(w, r, h.path(fmt.Sprintf("/feeds/%d", feedID)), http.StatusSeeOther)
 		return
 	} else if err != nil {
 		h.serverError(w, err)
@@ -387,7 +463,7 @@ func (h *Handler) handleMergeFeed(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if f.MergeCandidateID == nil {
-		http.Redirect(w, r, fmt.Sprintf("/feeds/%d", feedID), http.StatusSeeOther)
+		http.Redirect(w, r, h.path(fmt.Sprintf("/feeds/%d", feedID)), http.StatusSeeOther)
 		return
 	}
 	otherID := *f.MergeCandidateID
@@ -662,16 +738,20 @@ func (h *Handler) handleFeedRefreshEvents(w http.ResponseWriter, r *http.Request
 		http.NotFound(w, r)
 		return
 	}
-	flusher, ok := w.(http.Flusher)
-	if !ok {
-		http.Error(w, "streaming unsupported", http.StatusInternalServerError)
-		return
-	}
+	// ResponseController (rather than a w.(http.Flusher) assertion) also
+	// finds Flush through a host application's wrapping ResponseWriter, as
+	// long as the wrapper has an Unwrap method.
+	rc := http.NewResponseController(w)
 
 	w.Header().Set("Content-Type", "text/event-stream")
 	w.Header().Set("Cache-Control", "no-cache")
 	w.Header().Set("Connection", "keep-alive")
-	w.WriteHeader(http.StatusOK)
+	// The first Flush sends the 200 header; if it fails, nothing has been
+	// written yet and the error response still goes through.
+	if err := rc.Flush(); err != nil {
+		http.Error(w, "streaming unsupported", http.StatusInternalServerError)
+		return
+	}
 
 	writeState := func(refreshing bool) bool {
 		var buf strings.Builder
@@ -688,8 +768,7 @@ func (h *Handler) handleFeedRefreshEvents(w http.ResponseWriter, r *http.Request
 		if _, err := fmt.Fprintf(w, "data: %s\n\n", payload); err != nil {
 			return false
 		}
-		flusher.Flush()
-		return true
+		return rc.Flush() == nil
 	}
 
 	last := h.scheduler.IsRefreshing(feedID)
@@ -734,11 +813,10 @@ func (h *Handler) handleFeedTreeEvents(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
-	flusher, ok := w.(http.Flusher)
-	if !ok {
-		http.Error(w, "streaming unsupported", http.StatusInternalServerError)
-		return
-	}
+	// ResponseController (rather than a w.(http.Flusher) assertion) also
+	// finds Flush through a host application's wrapping ResponseWriter, as
+	// long as the wrapper has an Unwrap method.
+	rc := http.NewResponseController(w)
 
 	var selectedFeedID int64
 	if raw := r.URL.Query().Get("selected"); raw != "" {
@@ -748,7 +826,12 @@ func (h *Handler) handleFeedTreeEvents(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "text/event-stream")
 	w.Header().Set("Cache-Control", "no-cache")
 	w.Header().Set("Connection", "keep-alive")
-	w.WriteHeader(http.StatusOK)
+	// The first Flush sends the 200 header; if it fails, nothing has been
+	// written yet and the error response still goes through.
+	if err := rc.Flush(); err != nil {
+		http.Error(w, "streaming unsupported", http.StatusInternalServerError)
+		return
+	}
 
 	writeFolders := func(refreshingID int64) bool {
 		feeds, err := h.feeds.List()
@@ -776,8 +859,7 @@ func (h *Handler) handleFeedTreeEvents(w http.ResponseWriter, r *http.Request) {
 		if _, err := fmt.Fprintf(w, "data: %s\n\n", payload); err != nil {
 			return false
 		}
-		flusher.Flush()
-		return true
+		return rc.Flush() == nil
 	}
 
 	ctx := r.Context()
@@ -850,7 +932,7 @@ func (h *Handler) handleArticleFrame(w http.ResponseWriter, r *http.Request) {
 	}
 	safe := sanitize.HTML(resolved)
 	safe, err = sanitize.RewriteImageSrcs(safe, func(src string) string {
-		return proxyImageURL(resolveURL(base, src))
+		return h.proxyImageURL(resolveURL(base, src))
 	})
 	if err != nil {
 		h.serverError(w, err)
@@ -899,8 +981,8 @@ func resolveURL(base *url.URL, src string) string {
 // proxyImageURL rewrites a (possibly remote) image src into a same-origin
 // URL served by handleImageProxy, so the browser never contacts the
 // third-party host directly.
-func proxyImageURL(src string) string {
-	u := url.URL{Path: "/proxy/image", RawQuery: url.Values{"url": {src}}.Encode()}
+func (h *Handler) proxyImageURL(src string) string {
+	u := url.URL{Path: h.path("/proxy/image"), RawQuery: url.Values{"url": {src}}.Encode()}
 	return u.String()
 }
 
@@ -1063,6 +1145,12 @@ func (h *Handler) render(w http.ResponseWriter, r *http.Request, data pageData) 
 	if data.SelectedFeed != nil {
 		data.Refreshing = refreshingID != 0 && data.SelectedFeed.ID == refreshingID
 	}
+	if h.cfg.CSRFField != "" && h.cfg.CSRFToken != nil {
+		data.CSRFField = h.cfg.CSRFField
+		data.CSRFToken = h.cfg.CSRFToken(r)
+	}
+	data.HomeURL = h.cfg.HomeURL
+	data.HomeLabel = h.cfg.HomeLabel
 
 	tmpl := "layout"
 	if r.Header.Get("HX-Request") == "true" {

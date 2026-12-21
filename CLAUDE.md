@@ -44,10 +44,17 @@ non-conforming message is silently left out of the release.
 
 ## Architecture
 
-- `cmd/goread/main.go` — entrypoint. Wires together `appdir` (DB location) → `db.Open` (DB init/migration) →
-  `server.Listen` (port binding) → `http.Serve`, plus starting `feed.Scheduler.Run` in a goroutine and handling
-  graceful shutdown (`SIGINT`/`SIGTERM`): the HTTP server is shut down first, then `main` waits on the
-  scheduler's goroutine so an in-flight refresh finishes before the DB is closed.
+- `goread.go` (module root, package `goread`) — the public entry point, since everything else is `internal/`
+  and can't be imported by other modules. `goread.New(dbPath, Options)` opens/migrates the DB and builds the
+  repos, refresher, scheduler and `server.Handler`; `App.Handler()`, `App.Run(ctx)` (the scheduler),
+  `App.Backup(w)` and `App.Close()` are all a host needs. `Options` maps onto `server.Config`: `BasePath`
+  (mount GoRead under a sub-path such as `/reader/`), `CSRFField`/`CSRFToken` (echo a host's CSRF token) and
+  `HomeURL`/`HomeLabel` (link back to the host). Other apps embed GoRead through it —
+  keep this API backwards compatible.
+- `cmd/goread/main.go` — entrypoint, built on the public `goread` package. Wires together `appdir` (DB
+  location) → `goread.New` (DB init/migration) → `server.Listen` (port binding) → `http.Serve`, plus starting
+  `App.Run` in a goroutine and handling graceful shutdown (`SIGINT`/`SIGTERM`): the HTTP server is shut down
+  first, then `main` waits on the scheduler's goroutine so an in-flight refresh finishes before the DB is closed.
 - `internal/appdir` — resolves the OS-appropriate XDG-style data directory for the SQLite file
   (`$XDG_DATA_HOME/goread` on Linux, `~/Library/Application Support/goread` on macOS,
   `%LOCALAPPDATA%\goread` on Windows), creating it if needed. Override the DB path in tests/dev via the
@@ -103,6 +110,15 @@ non-conforming message is silently left out of the release.
     `EADDRINUSE` until a free port is found (per spec, GoRead must never fail to start due to a busy port 8080).
   - `templates.go`: `go:embed`s `templates/*.html` and `static/*` (CSS + vendored `htmx.min.js`) into the
     binary — no external files are read at runtime, keeping `go install` self-contained.
+  - Base path: `server.Config.BasePath` (normalized to `""` or e.g. `/reader`) is stripped from incoming
+    requests in `Routes()` via `http.StripPrefix` and prepended to every URL GoRead produces — templates write
+    `{{base}}/feeds/...` (a template func), Go code uses `h.path(...)` (redirects, `proxyImageURL`). **Never
+    hardcode a root-relative URL** in a template or handler; `TestBasePath_PrefixesEveryRenderedURL` checks.
+  - CSRF hook: when `Config.CSRFField`/`CSRFToken` are set, `render()` puts the token in `pageData`; every
+    POST `<form>` must include `{{template "csrf_input" .}}`, and `#app` carries `data-csrf-field`/
+    `data-csrf-token` that `static/app.js` adds to every non-GET htmx request (the `hx-post` buttons).
+  - SSE handlers flush via `http.NewResponseController(w)`, not a `w.(http.Flusher)` assertion, so they work
+    behind a host's `ResponseWriter` wrappers that only expose `Unwrap`.
   - `templates/`: `layout.html` defines the three-pane grid (`{{template "feed_tree"}}` /
     `"article_list"` / `"article_content"}}`), each pane its own template file so `handler.go` can reuse the
     same `pageData` across full-page and HTMX-fragment routes. `hx-boost="true"` on the outer `#app` div turns

@@ -1,14 +1,16 @@
 {{define "feed_tree"}}
-<h1 class="app-title"><a href="/">GoRead</a></h1>
+{{if .HomeURL}}<p class="home-link"><a href="{{.HomeURL}}" hx-boost="false">&larr; {{.HomeLabel}}</a></p>{{end}}
+<h1 class="app-title"><a href="{{base}}/">GoRead</a></h1>
 
-<form class="search-form" action="/search" role="search">
+<form class="search-form" action="{{base}}/search" role="search">
   <input type="search" name="q" value="{{.SearchQuery}}" placeholder="Search articles" aria-label="Search articles">
   <button type="submit">Search</button>
 </form>
 
 <details class="tools-section"{{if .AddFeedError}} open{{end}}>
   <summary>Add feed</summary>
-  <form class="stacked-form" action="/feeds" method="post">
+  <form class="stacked-form" action="{{base}}/feeds" method="post">
+    {{template "csrf_input" .}}
     <label>Feed URL
       <input type="url" name="url" required value="{{.AddFeedURL}}" placeholder="https://example.com/feed.xml" aria-label="Feed URL to add">
     </label>
@@ -23,9 +25,10 @@
 <details class="tools-section">
   <summary>Import / export</summary>
   <div class="tools-actions">
-    <a href="/opml/export" hx-boost="false">Export OPML</a>
-    <a href="/backup" download hx-boost="false">Backup database</a>
-    <form class="stacked-form" action="/opml/import" method="post" enctype="multipart/form-data">
+    <a href="{{base}}/opml/export" hx-boost="false">Export OPML</a>
+    <a href="{{base}}/backup" download hx-boost="false">Backup database</a>
+    <form class="stacked-form" action="{{base}}/opml/import" method="post" enctype="multipart/form-data">
+    {{template "csrf_input" .}}
       <label>Import OPML
         <input type="file" name="file" accept=".opml,.xml" aria-label="Import OPML file">
       </label>
@@ -46,7 +49,7 @@
      "feed_tree_folders_oob") matching #feed-tree-folders by id, which
      htmx's core out-of-band swap handles independently of this span's
      (no-op) target. */}}
-<span class="sr-only" aria-hidden="true" sse-connect="/feed-tree/events?selected={{.SelectedFeedID}}" sse-swap="message" hx-swap="none"></span>
+<span class="sr-only" aria-hidden="true" sse-connect="{{base}}/feed-tree/events?selected={{.SelectedFeedID}}" sse-swap="message" hx-swap="none"></span>
 <div id="feed-tree-folders">
   {{template "feed_tree_folders" .}}
 </div>
@@ -75,8 +78,8 @@
   <ul class="feed-list">
     {{range .Feeds}}
     <li class="feed-item{{if eq .ID $.SelectedFeedID}} selected{{end}}{{if .UnreadCount}} has-unread{{end}}{{if .Refreshing}} refreshing{{end}}">
-      <a class="feed-link" href="/feeds/{{.ID}}"{{if eq .ID $.SelectedFeedID}} aria-current="page"{{end}}>
-        {{if .Favicon}}<img class="feed-favicon" src="/feeds/{{.ID}}/favicon" alt="">{{end}}
+      <a class="feed-link" href="{{base}}/feeds/{{.ID}}"{{if eq .ID $.SelectedFeedID}} aria-current="page"{{end}}>
+        {{if .Favicon}}<img class="feed-favicon" src="{{base}}/feeds/{{.ID}}/favicon" alt="">{{end}}
         <span class="feed-title">{{.Title}}</span>
         {{if .Refreshing}}<span class="spinner" role="img" aria-label="Refreshing" title="Refreshing&hellip;"></span>{{end}}
         {{if .UnreadCount}}<span class="feed-unread-count">{{.UnreadCount}}</span>{{end}}
@@ -84,7 +87,7 @@
       </a>
       {{if .MergeCandidateID}}
       <div class="feed-item-actions">
-        <a href="/feeds/{{.ID}}/merge" class="feed-merge" aria-label="Merge {{.Title}} with a duplicate feed" title="Possible duplicate feed found - merge?">&#128279;</a>
+        <a href="{{base}}/feeds/{{.ID}}/merge" class="feed-merge" aria-label="Merge {{.Title}} with a duplicate feed" title="Possible duplicate feed found - merge?">&#128279;</a>
       </div>
       {{end}}
     </li>

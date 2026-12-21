@@ -3,7 +3,7 @@
 <div class="article-heading-row">
   <h2 class="article-heading">{{.SelectedArticle.Title}}</h2>
   <button type="button" class="mark-read-toggle"
-    hx-post="/feeds/{{.SelectedFeedID}}/articles/{{.SelectedArticleID}}/read"
+    hx-post="{{base}}/feeds/{{.SelectedFeedID}}/articles/{{.SelectedArticleID}}/read"
     hx-vals='{"read": "{{if .SelectedArticle.Read}}false{{else}}true{{end}}"}'
     >{{if .SelectedArticle.Read}}Mark unread{{else}}Mark read{{end}}</button>
 </div>
@@ -13,7 +13,7 @@
 </p>
 {{if .SelectedArticle.Link}}<p class="article-link"><a href="{{.SelectedArticle.Link}}" target="_blank" rel="noopener noreferrer">Open original<span class="sr-only"> (opens in a new tab)</span></a></p>{{end}}
 <iframe class="article-frame" title="Article content"
-  src="/feeds/{{.SelectedFeedID}}/articles/{{.SelectedArticleID}}/content"
+  src="{{base}}/feeds/{{.SelectedFeedID}}/articles/{{.SelectedArticleID}}/content"
   sandbox="allow-popups allow-popups-to-escape-sandbox" referrerpolicy="no-referrer" loading="lazy"></iframe>
 {{else}}
 <p class="empty">Select an article to read it.</p>

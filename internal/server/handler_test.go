@@ -212,13 +212,13 @@ func TestHandleArticleFrame_ResolvesRelativeImageURLs(t *testing.T) {
 		"https://cdn.example.com/x.png",
 		"https://other.example.com/abs.png",
 	} {
-		if !strings.Contains(body, proxyImageURL(want)) {
+		if !strings.Contains(body, h.proxyImageURL(want)) {
 			t.Errorf("expected proxied %q, got: %s", want, body)
 		}
 	}
 
 	body = get(noLink)
-	if want := proxyImageURL("https://site.example.com/img/a.png"); !strings.Contains(body, want) {
+	if want := h.proxyImageURL("https://site.example.com/img/a.png"); !strings.Contains(body, want) {
 		t.Errorf("expected fallback to site URL %q, got: %s", want, body)
 	}
 }
